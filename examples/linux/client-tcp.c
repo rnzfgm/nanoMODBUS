@@ -13,8 +13,8 @@
 #include "platform.h"
 
 int main(int argc, char* argv[]) {
-    if (argc < 3) {
-        fprintf(stderr, "Usage: client-tcp [address] [port]\n");
+    if (argc < 3 || argc > 4 || (argc == 4 && strcmp(argv[3], "--temperature") != 0)) {
+        fprintf(stderr, "Usage: client-tcp ADDRESS PORT [--temperature]\n");
         return 1;
     }
 
@@ -41,8 +41,21 @@ int main(int argc, char* argv[]) {
             return 1;
     }
 
-    // Set only the response timeout. Byte timeout will be handled by the TCP connection
+    // Bound both the first byte and gaps inside a response.
     nmbs_set_read_timeout(&nmbs, 1000);
+    nmbs_set_byte_timeout(&nmbs, 1000);
+
+    if (argc == 4) {
+        uint16_t temperature;
+        err = nmbs_read_input_registers(&nmbs, 0, 1, &temperature);
+        disconnect(conn);
+        if (err != NMBS_ERROR_NONE) {
+            fprintf(stderr, "Error reading temperature - %s\n", nmbs_strerror(err));
+            return 1;
+        }
+        printf("Temperature: %d.%d C\n", temperature / 10, temperature % 10);
+        return 0;
+    }
 
     // Write 2 coils from address 64
     nmbs_bitfield coils = {0};

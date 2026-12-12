@@ -80,6 +80,21 @@ nmbs_error handler_read_holding_registers(uint16_t address, uint16_t quantity, u
 }
 
 
+// FC 04, input register 0: simulated temperature in tenths of a degree Celsius.
+nmbs_error read_temperature(uint16_t address, uint16_t quantity, uint16_t* registers_out, uint8_t unit_id, void* arg) {
+    UNUSED_PARAM(unit_id);
+    UNUSED_PARAM(arg);
+    if (address != 0 || quantity != 1)
+        return NMBS_EXCEPTION_ILLEGAL_DATA_ADDRESS;
+
+    static const uint16_t samples[] = {235, 238, 242, 251, 242, 238};
+    static size_t next = 0;
+    registers_out[0] = samples[next];
+    next = (next + 1) % (sizeof(samples) / sizeof(samples[0]));
+    return NMBS_ERROR_NONE;
+}
+
+
 nmbs_error handle_write_multiple_registers(uint16_t address, uint16_t quantity, const uint16_t* registers,
                                            uint8_t unit_id, void* arg) {
     UNUSED_PARAM(arg);
@@ -166,7 +181,7 @@ nmbs_error handle_read_device_identification(uint8_t object_id, char buffer[NMBS
 
 int main(int argc, char* argv[]) {
     signal(SIGTERM, sighandler);
-    signal(SIGSTOP, sighandler);
+    signal(SIGPIPE, SIG_IGN);
     signal(SIGINT, sighandler);
     signal(SIGQUIT, sighandler);
 
@@ -194,6 +209,7 @@ int main(int argc, char* argv[]) {
     callbacks.read_coils = handle_read_coils;
     callbacks.write_multiple_coils = handle_write_multiple_coils;
     callbacks.read_holding_registers = handler_read_holding_registers;
+    callbacks.read_input_registers = read_temperature;
     callbacks.write_multiple_registers = handle_write_multiple_registers;
     callbacks.read_file_record = handle_read_file_record;
     callbacks.write_file_record = handle_write_file_record;
@@ -208,8 +224,9 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    // Set only the polling timeout. Byte timeout will be handled by the TCP connection
+    // The read timeout only covers the first byte. Also bound gaps inside a request.
     nmbs_set_read_timeout(&nmbs, 1000);
+    nmbs_set_byte_timeout(&nmbs, 1000);
 
     printf("Modbus TCP server started\n");
 
@@ -222,10 +239,11 @@ int main(int argc, char* argv[]) {
             nmbs_set_platform_arg(&nmbs, conn);
 
             err = nmbs_server_poll(&nmbs);
-            if (err != NMBS_ERROR_NONE) {
+            // A partial frame cannot safely be resumed as the next request.
+            if (err == NMBS_ERROR_TIMEOUT || err == NMBS_ERROR_TRANSPORT || err == NMBS_ERROR_INVALID_TCP_MBAP)
+                disconnect(conn);
+            else if (err != NMBS_ERROR_NONE)
                 printf("Error on modbus connection - %s\n", nmbs_strerror(err));
-                // In a more complete example, we would handle this error by checking its nmbs_error value
-            }
         }
     }
 

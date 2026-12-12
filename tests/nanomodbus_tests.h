@@ -8,9 +8,6 @@
 #include <sys/select.h>
 #include <sys/socket.h>
 #include <time.h>
-#ifdef __APPLE__
-typedef suseconds_t __suseconds_t;
-#endif
 #include <unistd.h>
 
 #define expect(expr) assert(expr)
@@ -74,7 +71,7 @@ int32_t read_fd(int fd, uint8_t* buf, uint16_t count, int32_t timeout_ms) {
         if (timeout_ms >= 0) {
             tv_p = &tv;
             tv.tv_sec = timeout_ms / 1000;
-            tv.tv_usec = ((__suseconds_t) timeout_ms % 1000) * 1000;
+            tv.tv_usec = (timeout_ms % 1000) * 1000;
         }
 
         int ret = select(fd + 1, &rfds, NULL, NULL, tv_p);
@@ -109,7 +106,7 @@ int32_t write_fd(int fd, const uint8_t* buf, uint16_t count, int32_t timeout_ms)
         if (timeout_ms >= 0) {
             tv_p = &tv;
             tv.tv_sec = timeout_ms / 1000;
-            tv.tv_usec = ((__suseconds_t) timeout_ms % 1000) * 1000;
+            tv.tv_usec = (timeout_ms % 1000) * 1000;
         }
 
         int ret = select(fd + 1, NULL, &wfds, NULL, tv_p);

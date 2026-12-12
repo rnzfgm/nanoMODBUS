@@ -60,7 +60,7 @@ int server_fd = -1;
 int client_read_fd = -1;
 fd_set client_connections;
 
-void close_tcp_server() {
+void close_tcp_server(void) {
     if (server_fd != -1) {
         close(server_fd);
         printf("Server closed\n");
@@ -193,20 +193,22 @@ int32_t read_fd_linux(uint8_t* buf, uint16_t count, int32_t timeout_ms, void* ar
             return total;
         }
 
-        if (ret == 1) {
-            ssize_t r = read(fd, buf + total, 1);
-            if (r == 0) {
-                disconnect(arg);
-                return 0;
-            }
-
-            if (r < 0)
-                return -1;
-
-            total += r;
-        }
-        else
+        if (ret < 0) {
+            if (errno == EINTR)
+                continue;
             return -1;
+        }
+
+        // A short read is normal on TCP. Leave bytes for the next request in the socket.
+        ssize_t r = read(fd, buf + total, count - total);
+        if (r < 0 && errno == EINTR)
+            continue;
+        if (r <= 0)
+            return -1;
+
+        total += (uint16_t) r;
+        if (timeout_ms == 0)
+            break;
     }
 
     return total;
@@ -237,11 +239,6 @@ int32_t write_fd_linux(const uint8_t* buf, uint16_t count, int32_t timeout_ms, v
 
         if (ret == 1) {
             ssize_t w = write(fd, buf + total, count - total);
-            if (w == 0) {
-                disconnect(arg);
-                return -1;
-            }
-
             if (w <= 0)
                 return -1;
 
